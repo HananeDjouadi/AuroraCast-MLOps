@@ -1,0 +1,16 @@
+.env
+*.pem
+__pycache__/
+.venv/
+data/
+*.parquet
+*.csv
+mlruns/
+target/
+dbt_packages/
+logs/
+.terraform/
+*.tfstate*
+.DS_Store
+.idea/
+.vscode/
