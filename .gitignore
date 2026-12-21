@@ -13,4 +13,4 @@ logs/
 *.tfstate*
 .DS_Store
 .idea/
-.vscode/
+.vscode/.venv/
