@@ -78,3 +78,19 @@ def test_compute_features_respecte_le_contrat():
     out = compute_features(sw, make_kp())
     assert list(out.columns) == FEATURE_COLUMNS  # mêmes noms, même ordre que le contrat
     assert len(out) == len(sw)                   # une ligne par minute
+
+
+def test_fenetres_1h_et_3h():
+    sw = make_sw(n_minutes=240, speed=400.0, bz=-5.0)
+    sw.iloc[100, sw.columns.get_loc("speed_kms")] = 900.0  # un pic de vitesse à la minute 100
+    out = add_solar_wind_features(sw)
+    assert out["bz_mean_1h"].iloc[-1] == pytest.approx(-5.0)
+    assert out["speed_max_3h"].iloc[-1] == 900.0  # minute 239 : le pic a moins de 3 h
+
+def test_lags_kp():
+    idx = pd.date_range("2026-01-01 00:00", periods=24, freq="3h")  # 3 jours
+    kp = pd.Series([float(i) for i in range(24)], index=idx)       # Kp = 0, 1, 2, ...
+    out = add_kp_features(kp, pd.DatetimeIndex(["2026-01-02 03:00"]))
+    assert out["kp_last"].iloc[0] == 8.0      # créneau 8 (00h-03h le 2 janv.) vient de finir
+    assert out["kp_lag_24h"].iloc[0] == 0.0   # 24 h avant : seul le créneau 0 était fini
+    assert out["storms_7d"].iloc[0] == 4.0    # créneaux 5, 6, 7, 8 ont Kp >= 5
