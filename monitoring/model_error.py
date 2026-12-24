@@ -29,7 +29,7 @@ def load_recent():
 def expected_error(h):
     """L'erreur normale du modèle : celle notée dans MLflow à l'entraînement."""
     client = mlflow.MlflowClient()
-    latest = max(client.search_model_versions(f"name = 'kp_{h}h'"), key=lambda v: int(v.version))
+    latest = client.get_model_version_by_alias(f"kp_{h}h", "production")
     return client.get_run(latest.run_id).data.metrics["lightgbm_mae"]
 
 

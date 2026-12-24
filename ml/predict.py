@@ -36,9 +36,8 @@ def load_latest_features():
 
 
 def load_model(name):
-    """Charge la dernière version d'un modèle depuis MLflow. Renvoie le modèle et son numéro."""
-    versions = mlflow.MlflowClient().search_model_versions(f"name = '{name}'")
-    version = max(int(v.version) for v in versions)
+    """Charge la version en production d'un modèle depuis MLflow. Renvoie le modèle et son numéro."""
+    version = int(mlflow.MlflowClient().get_model_version_by_alias(name, "production").version)
     return mlflow.lightgbm.load_model(f"models:/{name}/{version}"), version
 
 
