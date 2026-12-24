@@ -1,10 +1,19 @@
 """Entraîne le modèle de prévision du Kp et le compare à la persistance."""
+import lightgbm as lgb
 import pandas as pd
 
 from libs.features import FEATURE_COLUMNS
 
 DATA_PATH = "data/fake_training_set.csv"  # à remplacer par les vraies données
 TARGETS = {1: "kp_target_1h", 3: "kp_target_3h"}  # horizon en heures : colonne cible
+
+PARAMS = {
+    "n_estimators": 1000,   # nombre maximum d'arbres
+    "learning_rate": 0.05,  # chaque arbre corrige un petit peu
+    "num_leaves": 31,       # taille maximale d'un arbre
+    "random_state": 42,     # même résultat à chaque lancement
+    "verbose": -1,          # pas de messages techniques
+}
 
 
 def load_data():
@@ -19,13 +28,35 @@ def mean_error(y_true, y_pred):
     return (y_true - y_pred).abs().mean()
 
 
+def train_model(train, valid, target):
+    """Apprend sur train, et s'arrête quand l'erreur sur valid ne baisse plus."""
+    model = lgb.LGBMRegressor(**PARAMS)
+    model.fit(
+        train[FEATURE_COLUMNS], train[target],
+        eval_X=valid[FEATURE_COLUMNS], eval_y=valid[target],
+        callbacks=[lgb.early_stopping(50, verbose=False)],
+    )
+    return model
+
+
+def show_scores(name, y_true, y_pred):
+    """Affiche l'erreur moyenne, puis l'erreur pendant les tempêtes (Kp >= 5)."""
+    storm = y_true >= 5
+    error = mean_error(y_true, y_pred)
+    error_storms = mean_error(y_true[storm], y_pred[storm])
+    print(f"  {name:<12} erreur = {error:.2f} | pendant les tempêtes = {error_storms:.2f}")
+
+
 if __name__ == "__main__":
     df = load_data()
+    train = df[df["split"] == "train"]
+    valid = df[df["split"] == "valid"]
     test = df[df["split"] == "test"]
-    print("Lignes de test :", len(test))
 
     for h, target in TARGETS.items():
-        storms = test[test[target] >= 5]
-        error = mean_error(test[target], test["kp_last"])
-        error_storms = mean_error(storms[target], storms["kp_last"])
-        print(f"Persistance à {h} h : erreur = {error:.2f} | pendant les tempêtes = {error_storms:.2f}")
+        model = train_model(train, valid, target)
+        pred = pd.Series(model.predict(test[FEATURE_COLUMNS]), index=test.index).clip(0, 9)
+
+        print(f"Prévision à {h} h ({model.best_iteration_} arbres)")
+        show_scores("Persistance", test[target], test["kp_last"])
+        show_scores("LightGBM", test[target], pred)
