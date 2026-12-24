@@ -7,6 +7,7 @@ import psycopg
 
 from libs.features import FEATURE_COLUMNS
 from ml.explain import compute_shap, explain_one
+from ml.storm_threshold import read_threshold
 from ml.train import MLFLOW_URI, TARGETS, load_data
 
 # Adresse de la base : compte ml_rw, celui qui a le droit d'écrire les prédictions
@@ -80,4 +81,9 @@ if __name__ == "__main__":
     save_to_db(predictions, explanations)
 
     print(predictions.to_string(index=False, float_format="%.2f"))
+    for row in predictions.itertuples():
+        name, version = row.model_version.split()[1].split(":v")
+        threshold = read_threshold(name, version)
+        message = "ALERTE TEMPÊTE" if row.p_kp_ge_5 >= threshold else "pas d'alerte"
+        print(f"À {row.horizon_h} h : {message} (risque {row.p_kp_ge_5:.0%}, seuil {threshold:.0%})")
     print(f"\nÉcrit dans la base : {len(predictions)} prédictions, {len(explanations)} explications")

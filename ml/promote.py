@@ -5,6 +5,7 @@ import mlflow
 from mlflow.exceptions import MlflowException
 
 from libs.features import FEATURE_COLUMNS
+from ml.storm_threshold import update_thresholds
 from ml.train import MLFLOW_URI, STORM_KP, TARGETS, load_data
 
 
@@ -57,5 +58,7 @@ if __name__ == "__main__":
                 client.set_registered_model_alias(name, "production", version)
                 print(f"  {name} v{version} passe en production")
 
-    if "--valider" not in sys.argv:
+    if "--valider" in sys.argv:
+        update_thresholds()  # chaque modèle de tempête a son propre seuil d'alerte
+    else:
         print("\nRien n'a changé en production. Pour accepter : python -m ml.promote --valider")

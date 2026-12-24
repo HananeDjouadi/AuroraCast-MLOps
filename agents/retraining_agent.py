@@ -11,6 +11,7 @@ from langgraph.types import Command, interrupt
 
 from libs.features import FEATURE_COLUMNS
 from ml.promote import review
+from ml.storm_threshold import update_thresholds
 from ml.train import MLFLOW_URI, TARGETS, load_data
 from monitoring.model_error import ALERT_RATIO, expected_error, load_recent
 
@@ -88,6 +89,7 @@ def deploy(state):
     for name, version in state["candidates"].items():
         client.set_registered_model_alias(name, "production", version)
         print(f"5. {name} v{version} est maintenant en production")
+    update_thresholds()  # chaque modèle de tempête a son propre seuil d'alerte
     return {}
 
 
