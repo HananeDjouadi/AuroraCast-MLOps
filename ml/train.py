@@ -1,4 +1,4 @@
-"""Entraîne le modèle de prévision du Kp et le compare à la persistance."""
+"""Entraîne les modèles (Kp et probabilité de tempête) et les compare à la persistance."""
 import lightgbm as lgb
 import mlflow
 import pandas as pd
@@ -10,6 +10,8 @@ TARGETS = {1: "kp_target_1h", 3: "kp_target_3h"}  # horizon en heures : colonne 
 
 MLFLOW_URI = "sqlite:///data/mlflow.db"  # le « carnet » MLflow, sur ton PC
 EXPERIMENT = "auroracast-kp"
+
+STORM_KP = 5  # à partir de Kp = 5, c'est une tempête
 
 PARAMS = {
     "n_estimators": 1000,   # nombre maximum d'arbres
@@ -32,12 +34,11 @@ def mean_error(y_true, y_pred):
     return (y_true - y_pred).abs().mean()
 
 
-def train_model(train, valid, target):
+def train_model(model, train, valid, y_train, y_valid):
     """Apprend sur train, et s'arrête quand l'erreur sur valid ne baisse plus."""
-    model = lgb.LGBMRegressor(**PARAMS)
     model.fit(
-        train[FEATURE_COLUMNS], train[target],
-        eval_X=valid[FEATURE_COLUMNS], eval_y=valid[target],
+        train[FEATURE_COLUMNS], y_train,
+        eval_X=valid[FEATURE_COLUMNS], eval_y=y_valid,
         callbacks=[lgb.early_stopping(50, verbose=False)],
     )
     return model
@@ -45,11 +46,35 @@ def train_model(train, valid, target):
 
 def compute_scores(name, y_true, y_pred):
     """Calcule l'erreur moyenne, puis l'erreur pendant les tempêtes (Kp >= 5)."""
-    storm = y_true >= 5
+    storm = y_true >= STORM_KP
     return {
         f"{name}_mae": mean_error(y_true, y_pred),
         f"{name}_mae_storms": mean_error(y_true[storm], y_pred[storm]),
     }
+
+
+def compute_storm_scores(name, is_storm, alert):
+    """detected : part des tempêtes annoncées. correct : part des alertes justes."""
+    good_alerts = (is_storm & alert).sum()
+    return {
+        f"{name}_detected": good_alerts / is_storm.sum(),
+        f"{name}_correct": good_alerts / max(alert.sum(), 1),
+    }
+
+
+def save_run(model, h, model_name, scores, example):
+    """Note tout dans MLflow : réglages, scores et modèle."""
+    with mlflow.start_run(run_name=f"lightgbm_{model_name}"):
+        mlflow.log_params(PARAMS)
+        mlflow.log_params({"horizon_h": h, "data": DATA_PATH, "best_iteration": model.best_iteration_})
+        mlflow.log_metrics(scores)
+        mlflow.lightgbm.log_model(
+            model, name="model", registered_model_name=model_name, input_example=example,
+        )
+
+    print(f"\n{model_name} ({model.best_iteration_} arbres)")
+    for name, value in scores.items():
+        print(f"  {name:<24} {value:.2f}")
 
 
 if __name__ == "__main__":
@@ -60,25 +85,24 @@ if __name__ == "__main__":
     train = df[df["split"] == "train"]
     valid = df[df["split"] == "valid"]
     test = df[df["split"] == "test"]
+    X_test = test[FEATURE_COLUMNS]
+    example = X_test.astype(float).head(3)
 
     for h, target in TARGETS.items():
-        with mlflow.start_run(run_name=f"lightgbm_{h}h"):
-            model = train_model(train, valid, target)
-            pred = pd.Series(model.predict(test[FEATURE_COLUMNS]), index=test.index).clip(0, 9)
+        # Modèle 1 : la valeur du Kp
+        model = train_model(
+            lgb.LGBMRegressor(**PARAMS), train, valid, train[target], valid[target])
+        pred = pd.Series(model.predict(X_test), index=test.index).clip(0, 9)
+        scores = compute_scores("persistence", test[target], test["kp_last"])
+        scores.update(compute_scores("lightgbm", test[target], pred))
+        save_run(model, h, f"kp_{h}h", scores, example)
 
-            scores = compute_scores("persistence", test[target], test["kp_last"])
-            scores.update(compute_scores("lightgbm", test[target], pred))
-
-            # On note tout dans MLflow : réglages, scores et modèle
-            mlflow.log_params(PARAMS)
-            mlflow.log_params({"horizon_h": h, "data": DATA_PATH, "best_iteration": model.best_iteration_})
-            mlflow.log_metrics(scores)
-            mlflow.lightgbm.log_model(
-                model, name="model",
-                registered_model_name=f"kp_{h}h",
-                input_example=test[FEATURE_COLUMNS].astype(float).head(3),
-            )
-
-        print(f"Prévision à {h} h ({model.best_iteration_} arbres)")
-        for name, value in scores.items():
-            print(f"  {name:<24} {value:.2f}")
+        # Modèle 2 : la probabilité de tempête (Kp >= 5)
+        model = train_model(
+            lgb.LGBMClassifier(**PARAMS), train, valid,
+            train[target] >= STORM_KP, valid[target] >= STORM_KP)
+        proba = pd.Series(model.predict_proba(X_test)[:, 1], index=test.index)
+        is_storm = test[target] >= STORM_KP
+        scores = compute_storm_scores("persistence", is_storm, test["kp_last"] >= STORM_KP)
+        scores.update(compute_storm_scores("lightgbm", is_storm, proba >= 0.5))
+        save_run(model, h, f"storm_{h}h", scores, example)
