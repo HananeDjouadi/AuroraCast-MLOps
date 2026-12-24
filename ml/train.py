@@ -1,11 +1,15 @@
 """Entraîne le modèle de prévision du Kp et le compare à la persistance."""
 import lightgbm as lgb
+import mlflow
 import pandas as pd
 
 from libs.features import FEATURE_COLUMNS
 
 DATA_PATH = "data/fake_training_set.csv"  # à remplacer par les vraies données
 TARGETS = {1: "kp_target_1h", 3: "kp_target_3h"}  # horizon en heures : colonne cible
+
+MLFLOW_URI = "sqlite:///data/mlflow.db"  # le « carnet » MLflow, sur ton PC
+EXPERIMENT = "auroracast-kp"
 
 PARAMS = {
     "n_estimators": 1000,   # nombre maximum d'arbres
@@ -39,24 +43,42 @@ def train_model(train, valid, target):
     return model
 
 
-def show_scores(name, y_true, y_pred):
-    """Affiche l'erreur moyenne, puis l'erreur pendant les tempêtes (Kp >= 5)."""
+def compute_scores(name, y_true, y_pred):
+    """Calcule l'erreur moyenne, puis l'erreur pendant les tempêtes (Kp >= 5)."""
     storm = y_true >= 5
-    error = mean_error(y_true, y_pred)
-    error_storms = mean_error(y_true[storm], y_pred[storm])
-    print(f"  {name:<12} erreur = {error:.2f} | pendant les tempêtes = {error_storms:.2f}")
+    return {
+        f"{name}_mae": mean_error(y_true, y_pred),
+        f"{name}_mae_storms": mean_error(y_true[storm], y_pred[storm]),
+    }
 
 
 if __name__ == "__main__":
+    mlflow.set_tracking_uri(MLFLOW_URI)
+    mlflow.set_experiment(EXPERIMENT)
+
     df = load_data()
     train = df[df["split"] == "train"]
     valid = df[df["split"] == "valid"]
     test = df[df["split"] == "test"]
 
     for h, target in TARGETS.items():
-        model = train_model(train, valid, target)
-        pred = pd.Series(model.predict(test[FEATURE_COLUMNS]), index=test.index).clip(0, 9)
+        with mlflow.start_run(run_name=f"lightgbm_{h}h"):
+            model = train_model(train, valid, target)
+            pred = pd.Series(model.predict(test[FEATURE_COLUMNS]), index=test.index).clip(0, 9)
+
+            scores = compute_scores("persistence", test[target], test["kp_last"])
+            scores.update(compute_scores("lightgbm", test[target], pred))
+
+            # On note tout dans MLflow : réglages, scores et modèle
+            mlflow.log_params(PARAMS)
+            mlflow.log_params({"horizon_h": h, "data": DATA_PATH, "best_iteration": model.best_iteration_})
+            mlflow.log_metrics(scores)
+            mlflow.lightgbm.log_model(
+                model, name="model",
+                registered_model_name=f"kp_{h}h",
+                input_example=test[FEATURE_COLUMNS].astype(float).head(3),
+            )
 
         print(f"Prévision à {h} h ({model.best_iteration_} arbres)")
-        show_scores("Persistance", test[target], test["kp_last"])
-        show_scores("LightGBM", test[target], pred)
+        for name, value in scores.items():
+            print(f"  {name:<24} {value:.2f}")
