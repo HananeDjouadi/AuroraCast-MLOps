@@ -28,7 +28,7 @@ services:
         RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
         USER airflow
         ENV PIP_USER=false
-        RUN python -m venv /home/airflow/pipeline && /home/airflow/pipeline/bin/pip install --no-cache-dir pandas requests "psycopg[binary]" dbt-core==1.12.8 dbt-postgres==1.11.0
+        RUN python -m venv /home/airflow/pipeline && /home/airflow/pipeline/bin/pip install --no-cache-dir pandas requests "psycopg[binary]" dbt-core==1.12.8 dbt-postgres==1.11.0 langgraph==1.3.6
         RUN python -m venv /home/airflow/ml && /home/airflow/ml/bin/pip install --no-cache-dir pandas==3.1.2 "psycopg[binary]==3.3.11" lightgbm==4.7.0 scikit-learn==1.9.1 mlflow==3.19.0 langgraph==1.3.6
         RUN python -m venv /home/airflow/monitoring && /home/airflow/monitoring/bin/pip install --no-cache-dir evidently==0.7.23 pandas==2.3.3 "psycopg[binary]==3.3.11"
         RUN mkdir -p /opt/airflow/db
