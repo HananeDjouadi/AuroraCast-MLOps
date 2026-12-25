@@ -11,6 +11,7 @@ from ml.train import DATA_TABLE, EXPERIMENT, MLFLOW_URI, TARGETS, compute_scores
 # La série que le LSTM lit : les 6 dernières heures, un point toutes les 10 min
 SERIES = ["speed_mean_30m", "density_mean_30m", "bz_mean_30m", "bt_mean_30m", "kp_last"]
 STEPS = 36
+INPUTS = len(SERIES) + 1  # les 5 mesures, plus une colonne qui dit s'il y avait un trou
 
 PARAMS = {
     "hidden_size": 32,      # taille de la mémoire du LSTM
@@ -26,7 +27,7 @@ class KpLSTM(nn.Module):
 
     def __init__(self):
         super().__init__()
-        self.lstm = nn.LSTM(len(SERIES), PARAMS["hidden_size"], batch_first=True)
+        self.lstm = nn.LSTM(INPUTS, PARAMS["hidden_size"], batch_first=True)
         self.output = nn.Linear(PARAMS["hidden_size"], 1)
 
     def forward(self, x):
@@ -38,13 +39,15 @@ def make_sequences(df):
     """Pour chaque instant, prend les 36 derniers points. Renvoie les séries et leurs dates."""
     is_train = df["split"] == "train"
     mean, std = df.loc[is_train, SERIES].mean(), df.loc[is_train, SERIES].std()
-    values = ((df[SERIES] - mean) / std).to_numpy(dtype="float32")
+    series = ((df[SERIES] - mean) / std).asfreq("10min")  # une ligne toutes les 10 min, même absente
+
+    # Un trou est rempli avec la dernière mesure connue (jamais la suivante : ce serait le futur)
+    missing = series.isna().mean(axis=1)
+    values = series.ffill().fillna(0).assign(missing=missing).to_numpy(dtype="float32")
 
     X = np.lib.stride_tricks.sliding_window_view(values, STEPS, axis=0).transpose(0, 2, 1)
-    end, start = df.index[STEPS - 1:], df.index[:-STEPS + 1]
-
-    # On enlève les séries avec un trou ou une valeur manquante
-    ok = (end - start == pd.Timedelta(minutes=10 * (STEPS - 1))) & ~np.isnan(X).any(axis=(1, 2))
+    end = series.index[STEPS - 1:]
+    ok = end.isin(df.index)  # on prédit seulement aux dates de la table
     return X[ok], end[ok]
 
 
@@ -110,7 +113,7 @@ def run_experiment(name, model_class):
         y_test = df[target].iloc[test]
         pred = pd.Series(predict(model, X[test]), index=y_test.index).clip(0, 9)
         scores = compute_scores("persistence", y_test, df["kp_last"].iloc[test])
-        # LightGBM est noté sur les mêmes dates, car le réseau saute les séries avec un trou
+        # LightGBM est noté exactement sur les mêmes dates
         lightgbm = mlflow.lightgbm.load_model(f"models:/kp_{h}h/latest")
         pred_lightgbm = lightgbm.predict(df[FEATURE_COLUMNS].iloc[test]).clip(0, 9)
         scores.update(compute_scores("lightgbm", y_test, pred_lightgbm))

@@ -2,7 +2,7 @@
 import torch
 from torch import nn
 
-from ml.train_lstm import PARAMS, SERIES, run_experiment
+from ml.train_lstm import INPUTS, PARAMS, run_experiment
 
 SIZE = PARAMS["hidden_size"]
 HEADS = 4  # l'attention regarde la série de 4 façons différentes
@@ -26,9 +26,9 @@ class KpTFT(nn.Module):
     def __init__(self):
         super().__init__()
         # 1. Donne un poids à chaque variable, à chaque instant
-        self.variable_weights = nn.Sequential(nn.Linear(len(SERIES), len(SERIES)), nn.Softmax(dim=-1))
-        self.embed = nn.Parameter(torch.randn(len(SERIES), SIZE) * 0.1)
-        self.embed_bias = nn.Parameter(torch.zeros(len(SERIES), SIZE))
+        self.variable_weights = nn.Sequential(nn.Linear(INPUTS, INPUTS), nn.Softmax(dim=-1))
+        self.embed = nn.Parameter(torch.randn(INPUTS, SIZE) * 0.1)
+        self.embed_bias = nn.Parameter(torch.zeros(INPUTS, SIZE))
         # 2. Lit la série dans l'ordre
         self.lstm = nn.LSTM(SIZE, SIZE, batch_first=True)
         self.after_lstm = GatedBlock()

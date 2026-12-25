@@ -9,7 +9,7 @@ from ml.explain import compute_shap
 from ml.make_fake_data import make_training_set
 from ml.storm_threshold import choose_threshold
 from ml.train import compute_scores, compute_storm_scores
-from ml.train_lstm import SERIES, STEPS, make_sequences
+from ml.train_lstm import INPUTS, STEPS, make_sequences
 
 
 def make_table(n=100):
@@ -68,12 +68,16 @@ def test_lstm_ne_voit_pas_le_futur():
     assert not np.array_equal(before[-1], after[-1])
 
 
-def test_lstm_enleve_les_trous():
-    # Sans trou : 100 - 36 + 1 séries. Aucune série ne doit passer par-dessus une ligne absente
+def test_lstm_remplit_les_trous():
+    # Une ligne absente : elle reprend les 5 mesures d'avant, et la dernière colonne signale le trou
     df = make_table()
-    assert make_sequences(df)[0].shape == (100 - STEPS + 1, STEPS, len(SERIES))
-    dates = make_sequences(df.drop(df.index[50]))[1]
-    assert not ((dates > df.index[50]) & (dates < df.index[50 + STEPS])).any()
+    hole = df.index[50]
+    X, dates = make_sequences(df.drop(hole))
+    assert X.shape == (100 - STEPS, STEPS, INPUTS)  # 65 séries sans trou, moins la date absente
+    assert hole not in dates
+    after = X[dates.get_loc(df.index[51])]  # avant-dernier point = le trou
+    assert np.array_equal(after[-2, :-1], after[-3, :-1])
+    assert after[-2, -1] == 1 and after[-3, -1] == 0
 
 
 def test_shap_retombe_sur_la_prediction():
