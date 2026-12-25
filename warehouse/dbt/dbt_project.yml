@@ -9,3 +9,5 @@ models:
     staging:
       +schema: staging
       +materialized: table
+      +grants:
+        select: ["ingestion_rw", "ml_rw", "app_rw"]
