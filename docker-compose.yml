@@ -74,6 +74,34 @@ services:
       - kafka
     restart: unless-stopped
     command: python ingestion/noaa_producer.py
+  # Lit Kafka avec Spark et écrit dans les tables raw
+  spark:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3.11-slim-bookworm
+        RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps
+        RUN pip install --no-cache-dir pyspark==4.0.1 pandas "psycopg[binary]"
+    container_name: aurora_spark
+    working_dir: /app
+    volumes:
+      - ./:/app
+      - sparkdata:/checkpoints
+      - sparkjars:/root/.ivy2.5.2
+    environment:
+      KAFKA_BOOTSTRAP: kafka:29092
+      INGESTION_DB_URL: postgresql://ingestion_rw:ingestion@postgres:5432/auroracast
+      CHECKPOINT: /checkpoints/kafka_to_raw
+    depends_on:
+      kafka:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    command: spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1 streaming/kafka_to_raw.py
+
 volumes:
   pgdata:
   kafkadata:
+  sparkdata:
+  sparkjars:
