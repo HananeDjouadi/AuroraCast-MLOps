@@ -22,6 +22,7 @@ Cette partie prédit le Kp à 1 h et à 3 h, donne la probabilité d'une tempêt
 | `ml/explore_raw.py` | regarde les données brutes : tempêtes par an, mesures manquantes |
 | `ml/train.py` | entraîne LightGBM et enregistre les scores dans MLflow |
 | `ml/train_lstm.py`, `ml/train_tft.py` | entraînent les modèles de comparaison |
+| `ml/compare_noaa.py` | compare LightGBM à la prévision officielle de la NOAA |
 | `ml/explain.py` | calcule les explications SHAP |
 | `ml/promote.py` | compare le nouveau modèle à celui en production |
 | `ml/storm_threshold.py` | choisit le seuil d'alerte tempête |
@@ -68,6 +69,7 @@ Expliquer, comparer, tester :
 python -m ml.explain
 python -m ml.train_lstm
 python -m ml.train_tft
+python -m ml.compare_noaa
 python -m pytest -q
 ```
 
@@ -120,6 +122,17 @@ Alertes tempête avec LightGBM :
 | Tempêtes détectées | 64 % | 54 % |
 | Alertes justes | 57 % | 41 % |
 
+Comparaison avec la prévision officielle de la NOAA, sur les mêmes dates :
+
+| | NOAA, 1 h | LightGBM, 1 h | NOAA, 3 h | LightGBM, 3 h |
+|---|---|---|---|---|
+| Erreur moyenne | 1,13 | 0,53 | 1,14 | 0,65 |
+| Erreur, tempêtes | 1,56 | 0,98 | 1,73 | 1,46 |
+| Tempêtes détectées | 46 % | 64 % | 37 % | 54 % |
+| Alertes justes | 19 % | 57 % | 17 % | 41 % |
+
+LightGBM a un avantage : il utilise les dernières mesures, alors que la NOAA publie sa prévision deux fois par jour, pour les 3 jours à venir. De plus, la NOAA donne l'alerte dès Kp 4,67, alors qu'on compte une tempête à partir de Kp 5.
+
 Variables les plus importantes (SHAP) : le dernier Kp connu, le Bz minimum sur 1 h, la pression du vent solaire et la force du champ magnétique.
 
 Surveillance, au 7 décembre 2026 :
@@ -131,7 +144,6 @@ Surveillance, au 7 décembre 2026 :
 
 - À 3 h, plus d'une alerte sur deux est fausse.
 - Le Soleil était plus calme pendant l'entraînement : 1,8 % de tempêtes, contre 4,5 % pendant le test.
-- Comparer à la prévision officielle de la NOAA.
 - Prédire en direct à partir de `features_live`.
 - Ajouter la latence de l'API et les retours des utilisateurs au suivi.
 - Lancer le réentraînement depuis Airflow.

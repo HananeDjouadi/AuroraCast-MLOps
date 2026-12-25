@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from libs.features import FEATURE_COLUMNS
+from ml.compare_noaa import noaa_prediction, read_forecast
 from ml.explain import compute_shap
 from ml.make_fake_data import make_training_set
 from ml.storm_threshold import choose_threshold
@@ -85,3 +86,21 @@ def test_shap_retombe_sur_la_prediction():
     X = make_table(300)[FEATURE_COLUMNS]
     model = lgb.LGBMRegressor(n_estimators=20, verbose=-1).fit(X, X["ey_mvm"] * 2 + 3)
     assert compute_shap(model, X).sum(axis=1).to_numpy() == pytest.approx(model.predict(X))
+
+
+def test_noaa_lit_la_bonne_prevision():
+    # Deux prévisions : à 00h35 la NOAA annonce 4.67, à 12h30 elle corrige à 3.00
+    def forecast(hour, kp):
+        return (f":Issued: 2026 Dec 31 {hour} UTC\nNOAA Kp index breakdown Dec 31-Jan 02 2027\n\n"
+                "             Dec 31       Jan 01       Jan 02\n"
+                f"15-18UT       {kp}    2.67         2.33         \n")
+
+    forecasts = pd.DataFrame(read_forecast(forecast("0035", "4.67 (G1)")) + read_forecast(forecast("1230", "3.00")))
+    assert forecasts["slot"].max() == pd.Timestamp("2027-01-02 15:00")  # le changement d'année est bien géré
+
+    # À 12h20, seule la prévision de 00h35 est connue. À 14h30, on connaît aussi celle de 12h30
+    dates = pd.DatetimeIndex(["2026-12-31 00:10", "2026-12-31 12:20", "2026-12-31 14:30"])
+    kp = noaa_prediction(forecasts, dates, 3)
+    assert np.isnan(kp.iloc[0])  # avant la première prévision
+    assert kp.iloc[1] == 4.67
+    assert kp.iloc[2] == 3.0
