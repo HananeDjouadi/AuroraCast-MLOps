@@ -1,18 +1,18 @@
 """Vérifie la table d'entraînement : à relancer dès que les vraies données arrivent."""
-from pathlib import Path
-
 import pandas as pd
+import psycopg
 import pytest
 
-from ml.train import DATA_PATH, STORM_KP, TARGETS, load_data
-
-pytestmark = pytest.mark.skipif(not Path(DATA_PATH).exists(), reason=f"{DATA_PATH} n'existe pas")
+from ml.train import STORM_KP, TARGETS, load_data
 
 
 @pytest.fixture(scope="module")
 def df():
     """Lit la table une seule fois. Échoue tout de suite s'il manque une colonne."""
-    return load_data()
+    try:
+        return load_data()
+    except (psycopg.OperationalError, psycopg.errors.UndefinedTable):
+        pytest.skip("la base est éteinte, ou training_set n'existe pas encore")
 
 
 def test_une_seule_ligne_par_date(df):

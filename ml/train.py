@@ -1,11 +1,17 @@
 """Entraîne les modèles (Kp et probabilité de tempête) et les compare à la persistance."""
+import io
+import os
+
 import lightgbm as lgb
 import mlflow
 import pandas as pd
+import psycopg
 
 from libs.features import FEATURE_COLUMNS
 
-DATA_PATH = "data/fake_training_set.csv"  # à remplacer par les vraies données
+# Adresse de la base : compte ml_rw, qui lit tout et écrit seulement les prédictions
+DB_URL = os.getenv("DB_URL", "postgresql://ml_rw:ml@localhost:5433/auroracast")
+DATA_TABLE = "marts.training_set"  # la table préparée par Hanane
 TARGETS = {1: "kp_target_1h", 3: "kp_target_3h"}  # horizon en heures : colonne cible
 
 MLFLOW_URI = "sqlite:///data/mlflow.db"  # le « carnet » MLflow, sur ton PC
@@ -25,7 +31,10 @@ PARAMS = {
 def load_data():
     """Lit la table d'entraînement, avec seulement les colonnes utiles."""
     columns = ["ts"] + FEATURE_COLUMNS + list(TARGETS.values()) + ["split"]
-    df = pd.read_csv(DATA_PATH, usecols=columns, parse_dates=["ts"], index_col="ts")
+    query = f"COPY (SELECT {', '.join(columns)} FROM {DATA_TABLE} ORDER BY ts) TO STDOUT (FORMAT csv, HEADER)"
+    with psycopg.connect(DB_URL) as connection, connection.cursor().copy(query) as copy:
+        file = io.BytesIO(b"".join(copy))
+    df = pd.read_csv(file, parse_dates=["ts"], index_col="ts")
     return df.dropna(subset=["kp_last"])  # la persistance a besoin du dernier Kp
 
 
@@ -66,7 +75,7 @@ def save_run(model, h, model_name, scores, example):
     """Note tout dans MLflow : réglages, scores et modèle."""
     with mlflow.start_run(run_name=f"lightgbm_{model_name}"):
         mlflow.log_params(PARAMS)
-        mlflow.log_params({"horizon_h": h, "data": DATA_PATH, "best_iteration": model.best_iteration_})
+        mlflow.log_params({"horizon_h": h, "data": DATA_TABLE, "best_iteration": model.best_iteration_})
         mlflow.log_metrics(scores)
         mlflow.lightgbm.log_model(
             model, name="model", registered_model_name=model_name, input_example=example,

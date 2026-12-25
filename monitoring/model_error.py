@@ -5,8 +5,7 @@ import mlflow
 import pandas as pd
 import psycopg
 
-from ml.predict import DB_URL
-from ml.train import MLFLOW_URI, TARGETS
+from ml.train import DB_URL, MLFLOW_URI, TARGETS
 
 DAYS = 30           # la période récente à vérifier
 ALERT_RATIO = 1.3   # alerte si l'erreur dépasse de 30 % celle du jour de l'entraînement

@@ -1,11 +1,14 @@
 """Rapport de dérive : les données récentes ressemblent-elles à celles de l'entraînement ?"""
+import io
+import os
 import sys
 
 import pandas as pd
+import psycopg
 from evidently import Report
 from evidently.presets import DataDriftPreset
 
-DATA_PATH = "data/fake_training_set.csv"  # à remplacer par les vraies données
+DB_URL = os.getenv("DB_URL", "postgresql://ml_rw:ml@localhost:5433/auroracast")
 REPORT_PATH = "data/drift_report.html"
 RECENT_DAYS = 90       # la période récente à vérifier
 COLUMN_THRESHOLD = 0.3  # au-dessus, une variable a « dérivé »
@@ -21,8 +24,11 @@ COLUMNS = [
 
 def load_periods():
     """Renvoie les données d'entraînement (référence) et les données récentes."""
-    df = pd.read_csv(DATA_PATH, usecols=["ts", "split"] + COLUMNS, parse_dates=["ts"], index_col="ts")
-    df = df.dropna()
+    columns = ", ".join(["ts", "split"] + COLUMNS)
+    query = f"COPY (SELECT {columns} FROM marts.training_set ORDER BY ts) TO STDOUT (FORMAT csv, HEADER)"
+    with psycopg.connect(DB_URL) as connection, connection.cursor().copy(query) as copy:
+        file = io.BytesIO(b"".join(copy))
+    df = pd.read_csv(file, parse_dates=["ts"], index_col="ts").dropna()
     reference = df.loc[df["split"] == "train", COLUMNS]
     recent = df.loc[df.index > df.index.max() - pd.DateOffset(days=RECENT_DAYS), COLUMNS]
     return reference, recent

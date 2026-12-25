@@ -5,7 +5,8 @@ import pandas as pd
 import torch
 from torch import nn
 
-from ml.train import DATA_PATH, EXPERIMENT, MLFLOW_URI, TARGETS, compute_scores, load_data
+from libs.features import FEATURE_COLUMNS
+from ml.train import DATA_TABLE, EXPERIMENT, MLFLOW_URI, TARGETS, compute_scores, load_data
 
 # La série que le LSTM lit : les 6 dernières heures, un point toutes les 10 min
 SERIES = ["speed_mean_30m", "density_mean_30m", "bz_mean_30m", "bt_mean_30m", "kp_last"]
@@ -94,7 +95,7 @@ def run_experiment(name, model_class):
     df = load_data()
     X, dates = make_sequences(df)
     df = df.loc[dates]
-    train = np.flatnonzero(df["split"] == "train")[::3]  # 1 exemple sur 3, pour aller plus vite
+    train = np.flatnonzero(df["split"] == "train")[::6]  # 1 exemple par heure, pour aller plus vite
     valid = np.flatnonzero(df["split"] == "valid")
     test = np.flatnonzero(df["split"] == "test")
     print("Exemples : train", len(train), "| valid", len(valid), "| test", len(test))
@@ -109,10 +110,14 @@ def run_experiment(name, model_class):
         y_test = df[target].iloc[test]
         pred = pd.Series(predict(model, X[test]), index=y_test.index).clip(0, 9)
         scores = compute_scores("persistence", y_test, df["kp_last"].iloc[test])
+        # LightGBM est noté sur les mêmes dates, car le réseau saute les séries avec un trou
+        lightgbm = mlflow.lightgbm.load_model(f"models:/kp_{h}h/latest")
+        pred_lightgbm = lightgbm.predict(df[FEATURE_COLUMNS].iloc[test]).clip(0, 9)
+        scores.update(compute_scores("lightgbm", y_test, pred_lightgbm))
         scores.update(compute_scores(name, y_test, pred))
 
         with mlflow.start_run(run_name=f"{name}_{h}h"):
-            mlflow.log_params({**PARAMS, "horizon_h": h, "data": DATA_PATH, "steps": STEPS})
+            mlflow.log_params({**PARAMS, "horizon_h": h, "data": DATA_TABLE, "steps": STEPS})
             mlflow.log_metrics(scores)
 
         for score, value in scores.items():

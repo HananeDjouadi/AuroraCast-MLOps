@@ -1,6 +1,4 @@
 """Prédit le Kp et le risque de tempête, avec l'explication, et écrit tout dans la base."""
-import os
-
 import mlflow
 import pandas as pd
 import psycopg
@@ -8,10 +6,7 @@ import psycopg
 from libs.features import FEATURE_COLUMNS
 from ml.explain import compute_shap, explain_one
 from ml.storm_threshold import read_threshold
-from ml.train import MLFLOW_URI, TARGETS, load_data
-
-# Adresse de la base : compte ml_rw, celui qui a le droit d'écrire les prédictions
-DB_URL = os.getenv("DB_URL", "postgresql://ml_rw:ml@localhost:5433/auroracast")
+from ml.train import DB_URL, MLFLOW_URI, TARGETS, load_data
 
 # Si la prédiction existe déjà, on la met à jour au lieu de créer un doublon
 INSERT_PREDICTIONS = """

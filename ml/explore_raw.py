@@ -5,8 +5,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import psycopg
 
-from ml.predict import DB_URL
-from ml.train import STORM_KP, TARGETS, compute_scores, compute_storm_scores
+from ml.train import DB_URL, STORM_KP, TARGETS, compute_scores, compute_storm_scores
 
 START = "2015-01-01"  # le vent solaire chargé par Hanane commence en 2015
 IMAGE = "data/tempetes_par_an.png"
