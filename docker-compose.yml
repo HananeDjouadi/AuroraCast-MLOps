@@ -11,5 +11,29 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./warehouse/postgres:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U admin -d auroracast"]
+      interval: 5s
+      retries: 20
+
+  # Chargement de l'historique, une seule fois : docker compose run --rm loader
+  loader:
+    profiles: ["load"]
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3.11-slim
+        RUN pip install --no-cache-dir pandas requests "psycopg[binary]"
+    working_dir: /app
+    volumes:
+      - ./:/app
+    environment:
+      BATCH_DB_URL: postgresql://batch_rw:batch@postgres:5432/auroracast
+      PYTHONUNBUFFERED: "1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: sh -c "python batch/load_kp.py && python batch/load_locations.py && python batch/load_omni.py"
+
 volumes:
   pgdata:
