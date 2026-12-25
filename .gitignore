@@ -15,3 +15,7 @@ logs/
 .idea/
 .vscode/.venv/
 .pytest_cache
+
+warehouse/dbt/target/
+warehouse/dbt/logs/
+warehouse/dbt/.user.yml

@@ -1,0 +1,9 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    tables:
+      - name: kp_observed
+      - name: solar_wind_plasma
+      - name: solar_wind_mag
