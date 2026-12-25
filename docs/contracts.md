@@ -1,12 +1,13 @@
 # AuroraCast : contrats de données
-Version : v2 (21/12/2026) | Responsable : Hanane
+Version : v2.1 (25/12/2026) | Responsable : Hanane
 
 ## Conventions
 - Horodatage : `ts` en UTC, arrondi à la minute
 - Types Postgres : TIMESTAMP (toujours UTC), DOUBLE PRECISION (noté FLOAT ici), INT, VARCHAR, BOOLEAN
 - Noms : snake_case, unité en suffixe (`speed_kms`, `bz_nt`, `density_pcc`)
 - Valeur manquante : NULL (jamais -999 ou 9999)
-- Chaque table RAW a une clé primaire et une colonne `ingested_at`
+- Chaque table RAW a une clé primaire et une colonne `ingested_at` (sauf LOCATIONS, qui est une liste fixe)
+- Attention, `ts` n'a pas le même sens selon la source du vent solaire : `omni` = heure d'arrivée près de la Terre ; `noaa_live` = heure de mesure au satellite (30 à 60 min avant). RAW garde le `ts` d'origine
 - Règle d'or : aucune feature ne doit utiliser une donnée indisponible au moment de la prédiction
 - Toute modification de ce fichier passe par Hanane
 
@@ -23,7 +24,7 @@ Version : v2 (21/12/2026) | Responsable : Hanane
 Fréquence : 1 min | Clé : (ts, source) | Écrit par : Aldjia (noaa_live), Hanane (omni)
 | Colonne | Type | Unité | Description |
 |---|---|---|---|
-| ts | TIMESTAMP | UTC | instant de la mesure |
+| ts | TIMESTAMP | UTC | instant de la mesure (voir Conventions) |
 | speed_kms | FLOAT | km/s | vitesse du vent solaire |
 | density_pcc | FLOAT | particules/cm³ | densité |
 | temperature_k | FLOAT | K | température |
@@ -34,7 +35,7 @@ Fréquence : 1 min | Clé : (ts, source) | Écrit par : Aldjia (noaa_live), Hana
 Fréquence : 1 min | Clé : (ts, source) | Écrit par : Aldjia (noaa_live), Hanane (omni)
 | Colonne | Type | Unité | Description |
 |---|---|---|---|
-| ts | TIMESTAMP | UTC | instant de la mesure |
+| ts | TIMESTAMP | UTC | instant de la mesure (voir Conventions) |
 | bx_nt | FLOAT | nT | composante X (repère GSM) |
 | by_nt | FLOAT | nT | composante Y (GSM) |
 | bz_nt | FLOAT | nT | composante Z (GSM), la plus importante |
@@ -52,7 +53,7 @@ Fréquence : 3 h | Clé : (ts, source) | Écrit par : Aldjia (noaa_live), Hanane
 | ingested_at | TIMESTAMP | UTC | date d'insertion |
 
 ### RAW.LOCATIONS
-Fréquence : statique | Clé : location_id | Écrit par : Hanane (une fois)
+Fréquence : statique (30 villes) | Clé : location_id | Écrit par : Hanane (`batch/load_locations.py`)
 | Colonne | Type | Unité | Description |
 |---|---|---|---|
 | location_id | VARCHAR(30) | - | ex. tromso |
@@ -82,6 +83,7 @@ Fréquence : irrégulière | Clé : obs_id | Écrit par : Hanane (Aurorasaurus),
 | ingested_at | TIMESTAMP | UTC | date d'insertion |
 
 ## Schéma STAGING (nettoyé, construit par dbt — Hanane)
+Recalculé chaque jour par Airflow (DAG `mise_a_jour`).
 
 ### STAGING.STG_SOLAR_WIND_1MIN
 Fréquence : 1 min | Clé : ts
@@ -101,7 +103,7 @@ Doublons : si une minute existe en omni et en noaa_live, on garde omni (données
 ### STAGING.STG_KP_3H
 Fréquence : 3 h | Clé : ts
 Construit à partir de : RAW.KP_OBSERVED
-Doublons : on garde gfz s'il existe (valeur définitive), sinon noaa_live
+Doublons : on garde gfz s'il existe (valeur officielle), sinon noaa_live
 | Colonne | Type | Unité | Règle de nettoyage |
 |---|---|---|---|
 | ts | TIMESTAMP | UTC | multiple de 3 h (0, 3, 6… 21h) |
@@ -132,12 +134,23 @@ Calculées uniquement par `libs/features.py` (`compute_features`, ordre = `FEATU
 | hour_utc, doy, month | INT | - | heure, jour de l'année, mois |
 
 ### MARTS.TRAINING_SET
-Fréquence : 1 ligne / 10 min d'historique | Clé : ts | Écrit par : Hanane (Spark batch + dbt) | Lu par : Leticia
-Colonnes : ts + features communes + kp_target_1h (FLOAT) + kp_target_3h (FLOAT) + split (VARCHAR : train/valid/test, découpage temporel, jamais aléatoire)
+Fréquence : 1 ligne / 10 min d'historique, recalculé chaque jour par Airflow | Clé : ts | Écrit par : Hanane (`batch/build_training_set.py`, à partir de STAGING) | Lu par : Leticia
+Colonnes : ts + features communes +
+| Colonne | Type | Unité | Description |
+|---|---|---|---|
+| kp_target_1h | FLOAT | 0-9 | à prédire : Kp du créneau de 3 h où l'on sera dans 1 h |
+| kp_target_3h | FLOAT | 0-9 | à prédire : Kp du créneau de 3 h où l'on sera dans 3 h |
+| split | VARCHAR(5) | - | train 2015-2022, valid 2023-2024, test à partir de 2025 (découpage temporel, jamais aléatoire) |
 
 ### MARTS.FEATURES_LIVE
 Fréquence : 1 min | Clé : ts | Écrit par : Aldjia (Spark Streaming) | Lu par : Leticia (prédiction), Evidently (dérive)
 Colonnes : ts + features communes + computed_at (TIMESTAMP)
+
+Règles avant `compute_features` :
+- appliquer les mêmes bornes que STAGING (valeur hors bornes = NULL), une seule ligne par minute
+- décaler `ts` du temps de trajet du vent solaire : 1 500 000 km / speed_kms (ex. 400 km/s = environ 1 h), pour être aligné avec omni
+- vent solaire : lire au moins les 3 dernières heures
+- Kp : lire STAGING.STG_KP_3H sur 13 mois au moins + les derniers Kp du direct
 
 ### MARTS.PREDICTIONS
 Fréquence : 10 min | Clé : (ts, horizon_h) | Écrit par : Leticia | Lu par : Esra
