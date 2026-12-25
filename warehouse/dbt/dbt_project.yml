@@ -1,0 +1,13 @@
+name: auroracast
+version: "1.0.0"
+profile: auroracast
+model-paths: ["models"]
+macro-paths: ["macros"]
+
+models:
+  auroracast:
+    staging:
+      +schema: staging
+      +materialized: table
+      +grants:
+        select: ["ingestion_rw", "ml_rw", "app_rw"]

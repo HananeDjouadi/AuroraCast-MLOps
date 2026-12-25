@@ -1,0 +1,18 @@
+version: 2
+
+models:
+  - name: stg_kp_3h
+    description: Kp propre, une ligne par créneau de 3 h
+    columns:
+      - name: ts
+        data_tests: [unique, not_null]
+      - name: kp
+        data_tests: [not_null]
+
+  - name: stg_solar_wind_1min
+    description: Vent solaire propre, une ligne par minute
+    columns:
+      - name: ts
+        data_tests: [unique, not_null]
+      - name: is_complete
+        data_tests: [not_null]

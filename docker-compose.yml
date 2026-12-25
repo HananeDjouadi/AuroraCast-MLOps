@@ -16,24 +16,37 @@ services:
       interval: 5s
       retries: 20
 
-  # Chargement de l'historique, une seule fois : docker compose run --rm loader
-  loader:
-    profiles: ["load"]
+  # Automatisation : http://localhost:8080
+  airflow:
+    container_name: aurora_airflow
     build:
       context: .
       dockerfile_inline: |
-        FROM python:3.11-slim
-        RUN pip install --no-cache-dir pandas requests "psycopg[binary]"
-    working_dir: /app
+        FROM apache/airflow:3.4.1-python3.11
+        ENV PIP_USER=false
+        RUN python -m venv /home/airflow/pipeline && /home/airflow/pipeline/bin/pip install --no-cache-dir pandas requests "psycopg[binary]" dbt-core==1.12.8 dbt-postgres==1.11.0
+        RUN mkdir -p /opt/airflow/db
+    command: airflow standalone
+    ports:
+      - "8080:8080"
     volumes:
-      - ./:/app
+      - ./:/opt/airflow/projet
+      - airflow_db:/opt/airflow/db
     environment:
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/projet/orchestration/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      AIRFLOW__CORE__PARALLELISM: "1"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/db/airflow.db
       BATCH_DB_URL: postgresql://batch_rw:batch@postgres:5432/auroracast
-      PYTHONUNBUFFERED: "1"
+      DBT_HOST: postgres
+      DBT_PORT: "5432"
+      DBT_TARGET_PATH: /tmp/dbt/target
+      DBT_LOG_PATH: /tmp/dbt/logs
     depends_on:
       postgres:
         condition: service_healthy
-    command: sh -c "python batch/load_kp.py && python batch/load_locations.py && python batch/load_omni.py"
+
   # Boîte aux lettres entre le script NOAA et Spark
   kafka:
     image: apache/kafka:3.9.0
@@ -74,6 +87,7 @@ services:
       - kafka
     restart: unless-stopped
     command: python ingestion/noaa_producer.py
+
   # Lit Kafka avec Spark et écrit dans les tables raw
   spark:
     build:
@@ -103,6 +117,7 @@ services:
 
 volumes:
   pgdata:
+  airflow_db:
   kafkadata:
   sparkdata:
   sparkjars:

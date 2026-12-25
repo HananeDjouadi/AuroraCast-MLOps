@@ -1,0 +1,12 @@
+auroracast:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('DBT_HOST', 'localhost') }}"
+      port: "{{ env_var('DBT_PORT', '5433') | int }}"
+      user: batch_rw
+      password: batch
+      dbname: auroracast
+      schema: staging
+      threads: 4
