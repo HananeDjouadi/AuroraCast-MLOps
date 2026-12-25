@@ -1,18 +1,21 @@
--- Vent solaire propre : une ligne par minute (omni prioritaire sur noaa_live)
+-- Vent solaire propre : une ligne par minute, historique OMNI seulement
+-- (noaa_live est a l'heure du satellite, pas a l'heure d'arrivee sur Terre)
 {{ config(indexes=[{'columns': ['ts'], 'unique': true}]) }}
 
 with plasma as (
     select distinct on (date_trunc('minute', ts))
         date_trunc('minute', ts) as ts, speed_kms, density_pcc, temperature_k, source
     from {{ source('raw', 'solar_wind_plasma') }}
-    order by date_trunc('minute', ts), case source when 'omni' then 1 else 2 end
+    where source = 'omni'
+    order by date_trunc('minute', ts)
 ),
 
 mag as (
     select distinct on (date_trunc('minute', ts))
         date_trunc('minute', ts) as ts, bx_nt, by_nt, bz_nt, bt_nt, source
     from {{ source('raw', 'solar_wind_mag') }}
-    order by date_trunc('minute', ts), case source when 'omni' then 1 else 2 end
+    where source = 'omni'
+    order by date_trunc('minute', ts)
 ),
 
 propre as (
