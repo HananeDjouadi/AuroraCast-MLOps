@@ -26,14 +26,15 @@ Cette partie prédit le Kp à 1 h et à 3 h, donne la probabilité d'une tempêt
 | `ml/explain.py` | calcule les explications SHAP |
 | `ml/promote.py` | compare le nouveau modèle à celui en production |
 | `ml/storm_threshold.py` | choisit le seuil d'alerte tempête |
-| `ml/predict.py` | prédit et écrit dans la base |
+| `ml/predict.py` | prédit avec les mesures en direct et écrit dans la base |
+| `ml/check_live.py` | compare les mesures en direct à l'historique et calcule l'erreur en direct |
 | `monitoring/make_fake_history.py` | rejoue les prédictions des 30 derniers jours |
 | `monitoring/model_error.py` | compare l'erreur récente à l'erreur normale |
 | `monitoring/drift_report.py` | cherche une dérive des données (Evidently) |
 | `monitoring/fill_observed.py` | note le vrai Kp à côté des prédictions passées |
 | `monitoring/exporter.py` | envoie les mesures à Prometheus, affichées dans Grafana |
 | `agents/retraining_agent.py` | réentraîne si besoin, déploie après accord humain |
-| `orchestration/airflow/dags/modele.py` | lance le suivi tous les lundis avec Airflow |
+| `orchestration/airflow/dags/modele.py` | prédit toutes les 10 minutes et lance le suivi tous les lundis, avec Airflow |
 
 ## Installation
 
@@ -97,7 +98,7 @@ docker compose -f monitoring/docker-compose.yml up -d
 python -m monitoring.exporter
 ```
 
-Lancer le suivi avec Airflow, sur http://localhost:8080 (Dag `suivi_modele`, à activer) :
+Lancer les prédictions et le suivi avec Airflow, sur http://localhost:8080 (Dags `prediction_directe` et `suivi_modele`, à activer) :
 
 ```bash
 echo "DOSSIER_ML=$PWD" >> .env
@@ -105,7 +106,15 @@ sudo chmod -R a+rwX data mlruns
 docker compose up -d --build airflow
 ```
 
-Tous les lundis à 13 h, il prédit, note le vrai Kp, surveille le modèle et le réentraîne s'il y a un problème. Le nouveau modèle attend un accord humain : `python -m ml.promote --valider`.
+`prediction_directe` lit la dernière ligne de `marts.features_live`. Si la table est vide, il prend la dernière ligne de `training_set`.
+
+Vérifier le temps réel, quand Kafka et Spark tournent :
+
+```bash
+python -m ml.check_live
+```
+
+Tous les lundis à 13 h, `suivi_modele` note le vrai Kp, surveille le modèle et le réentraîne s'il y a un problème. Le nouveau modèle attend un accord humain : `python -m ml.promote --valider`.
 
 ## Tables remplies
 
@@ -156,5 +165,5 @@ Surveillance, au 7 décembre 2026 :
 
 - À 3 h, plus d'une alerte sur deux est fausse.
 - Le Soleil était plus calme pendant l'entraînement : 1,8 % de tempêtes, contre 4,5 % pendant le test.
-- Prédire en direct à partir de `features_live`.
+- Vérifier la qualité des prédictions en direct, une fois `features_live` remplie.
 - Ajouter la latence de l'API et les retours des utilisateurs au suivi.
