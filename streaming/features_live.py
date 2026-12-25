@@ -66,18 +66,8 @@ def decaler(vent):
     return vent[~vent.index.duplicated(keep="last")].sort_index()
 
 
-def mettre_a_jour(conn, heures=2):
-    """Recalcule les features des dernières heures. Renvoie le nombre de lignes écrites."""
-    # 4 h de plus : la feature la plus longue regarde 3 h en arrière
-    vent = lire_vent(conn, heures + 4)
-    if vent.empty:
-        return 0
-    vent = decaler(nettoyer(vent))
-    if vent.empty:
-        return 0
-    features = compute_features(vent, lire_kp(conn))
-    features = features[features.index > features.index.max() - pd.Timedelta(hours=heures)]
-
+def ecrire_features(conn, features):
+    """Écrit les features dans la table, ou les met à jour. Renvoie le nombre de lignes."""
     noms = ", ".join(FEATURE_COLUMNS)
     valeurs = ", ".join(["%s"] * len(FEATURE_COLUMNS))
     maj = ", ".join(f"{c} = EXCLUDED.{c}" for c in FEATURE_COLUMNS)
@@ -91,3 +81,17 @@ def mettre_a_jour(conn, heures=2):
             ON CONFLICT (ts) DO UPDATE SET {maj}, computed_at = now()
         """, lignes)
     return len(lignes)
+
+
+def mettre_a_jour(conn, heures=2):
+    """Recalcule les features des dernières heures. Renvoie le nombre de lignes écrites."""
+    # 4 h de plus : la feature la plus longue regarde 3 h en arrière
+    vent = lire_vent(conn, heures + 4)
+    if vent.empty:
+        return 0
+    vent = decaler(nettoyer(vent))
+    if vent.empty:
+        return 0
+    features = compute_features(vent, lire_kp(conn))
+    features = features[features.index > features.index.max() - pd.Timedelta(hours=heures)]
+    return ecrire_features(conn, features)

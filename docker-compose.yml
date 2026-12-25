@@ -69,19 +69,20 @@ services:
     volumes:
       - kafkadata:/var/lib/kafka/data
 
-  # Lit NOAA chaque minute et envoie dans Kafka
+   # Lit NOAA chaque minute et envoie dans Kafka
   producer:
     build:
       context: .
       dockerfile_inline: |
         FROM python:3.11-slim
-        RUN pip install --no-cache-dir requests confluent-kafka
+        RUN pip install --no-cache-dir requests confluent-kafka "psycopg[binary]"
     container_name: aurora_producer
     working_dir: /app
     volumes:
       - ./:/app
     environment:
       KAFKA_BOOTSTRAP: kafka:29092
+      INGESTION_DB_URL: postgresql://ingestion_rw:ingestion@postgres:5432/auroracast
       PYTHONUNBUFFERED: "1"
     depends_on:
       - kafka
