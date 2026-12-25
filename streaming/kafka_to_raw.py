@@ -4,6 +4,7 @@ import os
 import psycopg
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import col, from_json
+from features_live import mettre_a_jour
 
 KAFKA = os.getenv("KAFKA_BOOTSTRAP", "localhost:9092")
 DB_URL = os.getenv("INGESTION_DB_URL", "postgresql://ingestion_rw:ingestion@localhost:5433/auroracast")
@@ -15,7 +16,7 @@ TABLES = {
     "solar_wind_mag": ["bx_nt", "by_nt", "bz_nt", "bt_nt"],
     "kp_observed": ["kp"],
 }
-
+rattrapage = [20]  # au démarrage, on recalcule 20 h de features, puis 2 h à chaque lot
 
 def requete(table, colonnes):
     """Ajoute la mesure, ou la met à jour si elle existe déjà (pas de doublon)."""
@@ -46,6 +47,9 @@ def ecrire(lot, numero):
             if lignes:
                 cur.executemany(requete(table, colonnes), [tuple(l) for l in lignes])
                 print(f"lot {numero} : {len(lignes)} lignes dans raw.{table}", flush=True)
+        conn.commit()  # les mesures brutes sont enregistrées avant le calcul
+        n = mettre_a_jour(conn, heures=rattrapage.pop() if rattrapage else 2)
+        print(f"lot {numero} : {n} lignes dans marts.features_live", flush=True)
     lot.unpersist()
 
 
