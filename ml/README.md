@@ -97,3 +97,33 @@ python -m monitoring.exporter
 
 - `marts.predictions` : une ligne par date et par horizon, avec `kp_pred` (Kp prédit), `p_kp_ge_5` (probabilité de tempête, de 0 à 1) et `model_version`.
 - `marts.prediction_explanations` : une ligne par variable, avec `shap_value`. Une valeur positive fait monter le Kp, une valeur négative le fait baisser.
+
+Il y a alerte à partir de `p_kp_ge_5` = 0,23 à 1 h et 0,12 à 3 h. Ces seuils changeront avec les vraies données.
+
+## Résultats sur données simulées
+
+Erreur moyenne sur la période de test, en points de Kp :
+
+| Modèle | 1 h | 3 h |
+|---|---|---|
+| Persistance | 1,10 | 1,27 |
+| LightGBM | 0,69 | 0,95 |
+| LSTM | 0,67 | 0,92 |
+| TFT simplifié | 0,66 | 0,93 |
+
+Alertes tempête avec LightGBM :
+
+| | 1 h | 3 h |
+|---|---|---|
+| Tempêtes détectées | 52 % | 35 % |
+| Alertes justes | 49 % | 17 % |
+
+À 3 h, la détection des tempêtes reste faible.
+
+## Limites et suite
+
+- Réentraîner sur le vrai `training_set`, puis refaire le réglage des seuils.
+- Comparer à la prévision officielle de la NOAA.
+- Prédire en direct à partir de `features_live`.
+- Ajouter la latence de l'API et les retours des utilisateurs au suivi.
+- Lancer le réentraînement depuis Airflow.
