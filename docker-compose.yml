@@ -23,14 +23,22 @@ services:
       context: .
       dockerfile_inline: |
         FROM apache/airflow:3.4.1-python3.11
+        # libgomp1 : nécessaire pour LightGBM
+        USER root
+        RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+        USER airflow
         ENV PIP_USER=false
         RUN python -m venv /home/airflow/pipeline && /home/airflow/pipeline/bin/pip install --no-cache-dir pandas requests "psycopg[binary]" dbt-core==1.12.8 dbt-postgres==1.11.0
+        RUN python -m venv /home/airflow/ml && /home/airflow/ml/bin/pip install --no-cache-dir pandas==3.1.2 "psycopg[binary]==3.3.11" lightgbm==4.7.0 scikit-learn==1.9.1 mlflow==3.19.0 langgraph==1.3.6
+        RUN python -m venv /home/airflow/monitoring && /home/airflow/monitoring/bin/pip install --no-cache-dir evidently==0.7.23 pandas==2.3.3 "psycopg[binary]==3.3.11"
         RUN mkdir -p /opt/airflow/db
     command: airflow standalone
     ports:
       - "8080:8080"
     volumes:
       - ./:/opt/airflow/projet
+      # même chemin que sur le PC (DOSSIER_ML dans .env), car MLflow note l'adresse complète des modèles
+      - ./:${DOSSIER_ML:-/opt/airflow/ml}
       - airflow_db:/opt/airflow/db
     environment:
       AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/projet/orchestration/airflow/dags
@@ -39,6 +47,9 @@ services:
       AIRFLOW__CORE__PARALLELISM: "1"
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/db/airflow.db
       BATCH_DB_URL: postgresql://batch_rw:batch@postgres:5432/auroracast
+      DB_URL: postgresql://ml_rw:ml@postgres:5432/auroracast
+      DOSSIER_ML: ${DOSSIER_ML:-/opt/airflow/ml}
+      MONITORING_PYTHON: /home/airflow/monitoring/bin/python
       DBT_HOST: postgres
       DBT_PORT: "5432"
       DBT_TARGET_PATH: /tmp/dbt/target
