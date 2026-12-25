@@ -27,6 +27,7 @@ Cette partie prédit le Kp à 1 h et à 3 h, donne la probabilité d'une tempêt
 | `ml/promote.py` | compare le nouveau modèle à celui en production |
 | `ml/storm_threshold.py` | choisit le seuil d'alerte tempête |
 | `ml/predict.py` | prédit avec les mesures en direct et écrit dans la base |
+| `ml/check_live.py` | compare les mesures en direct à l'historique et calcule l'erreur en direct |
 | `monitoring/make_fake_history.py` | rejoue les prédictions des 30 derniers jours |
 | `monitoring/model_error.py` | compare l'erreur récente à l'erreur normale |
 | `monitoring/drift_report.py` | cherche une dérive des données (Evidently) |
@@ -106,6 +107,12 @@ docker compose up -d --build airflow
 ```
 
 `prediction_directe` lit la dernière ligne de `marts.features_live`. Si la table est vide, il prend la dernière ligne de `training_set`.
+
+Vérifier le temps réel, quand Kafka et Spark tournent :
+
+```bash
+python -m ml.check_live
+```
 
 Tous les lundis à 13 h, `suivi_modele` note le vrai Kp, surveille le modèle et le réentraîne s'il y a un problème. Le nouveau modèle attend un accord humain : `python -m ml.promote --valider`.
 
