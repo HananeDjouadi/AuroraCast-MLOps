@@ -56,7 +56,7 @@ def watch(state):
 
 
 def retrain(state):
-    """2. Réentraîne les modèles. Plus tard, cette étape passera par Airflow."""
+    """2. Réentraîne les modèles."""
     print("2. Réentraînement (environ 30 secondes)...")
     run([sys.executable, "-m", "ml.train"])
     return {}
@@ -115,6 +115,9 @@ if __name__ == "__main__":
     result = agent.invoke({"test": "--test" in sys.argv}, config)
     if "__interrupt__" in result:
         print("4. L'agent propose :", ", ".join(f"{n} v{v}" for n, v in result["candidates"].items()))
+        if "--sans-question" in sys.argv:  # lancé par Airflow : personne ne peut répondre
+            print("   À valider sur le PC avec : python -m ml.promote --valider")
+            sys.exit()
         answer = input("   Mettre en production ? (oui/non) : ")
         result = agent.invoke(Command(resume=answer.strip().lower() == "oui"), config)
         if not result["approved"]:

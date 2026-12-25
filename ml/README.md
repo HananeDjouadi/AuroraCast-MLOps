@@ -30,8 +30,10 @@ Cette partie prédit le Kp à 1 h et à 3 h, donne la probabilité d'une tempêt
 | `monitoring/make_fake_history.py` | rejoue les prédictions des 30 derniers jours |
 | `monitoring/model_error.py` | compare l'erreur récente à l'erreur normale |
 | `monitoring/drift_report.py` | cherche une dérive des données (Evidently) |
+| `monitoring/fill_observed.py` | note le vrai Kp à côté des prédictions passées |
 | `monitoring/exporter.py` | envoie les mesures à Prometheus, affichées dans Grafana |
 | `agents/retraining_agent.py` | réentraîne si besoin, déploie après accord humain |
+| `orchestration/airflow/dags/modele.py` | lance le suivi tous les lundis avec Airflow |
 
 ## Installation
 
@@ -95,6 +97,16 @@ docker compose -f monitoring/docker-compose.yml up -d
 python -m monitoring.exporter
 ```
 
+Lancer le suivi avec Airflow, sur http://localhost:8080 (Dag `suivi_modele`, à activer) :
+
+```bash
+echo "DOSSIER_ML=$PWD" >> .env
+sudo chmod -R a+rwX data mlruns
+docker compose up -d --build airflow
+```
+
+Tous les lundis à 13 h, il prédit, note le vrai Kp, surveille le modèle et le réentraîne s'il y a un problème. Le nouveau modèle attend un accord humain : `python -m ml.promote --valider`.
+
 ## Tables remplies
 
 - `marts.predictions` : une ligne par date et par horizon, avec `kp_pred` (Kp prédit), `p_kp_ge_5` (probabilité de tempête, de 0 à 1) et `model_version`.
@@ -146,4 +158,3 @@ Surveillance, au 7 décembre 2026 :
 - Le Soleil était plus calme pendant l'entraînement : 1,8 % de tempêtes, contre 4,5 % pendant le test.
 - Prédire en direct à partir de `features_live`.
 - Ajouter la latence de l'API et les retours des utilisateurs au suivi.
-- Lancer le réentraînement depuis Airflow.
