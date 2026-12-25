@@ -115,6 +115,25 @@ services:
     restart: unless-stopped
     command: spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1 streaming/kafka_to_raw.py
 
+  # Récupère les nuages prévus par ville, chaque heure
+  meteo:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3.11-slim
+        RUN pip install --no-cache-dir requests "psycopg[binary]"
+    container_name: aurora_meteo
+    working_dir: /app
+    volumes:
+      - ./:/app
+    environment:
+      INGESTION_DB_URL: postgresql://ingestion_rw:ingestion@postgres:5432/auroracast
+      PYTHONUNBUFFERED: "1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    command: python ingestion/meteo.py
 volumes:
   pgdata:
   airflow_db:
