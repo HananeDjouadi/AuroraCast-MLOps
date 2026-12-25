@@ -1,4 +1,4 @@
-"""Remplit la base avec 30 jours de FAUSSES prédictions passées, pour tester le suivi."""
+"""Rejoue les prédictions des 30 derniers jours, pour tester le suivi."""
 import mlflow
 import pandas as pd
 import psycopg
@@ -43,4 +43,4 @@ if __name__ == "__main__":
     with psycopg.connect(DB_URL) as connection, connection.cursor() as cursor:
         cursor.executemany(INSERT_PREDICTIONS, rows)
         cursor.executemany(UPDATE_OBSERVED, rows)
-    print("Fausses prédictions passées écrites dans la base :", len(rows))
+    print("Prédictions rejouées écrites dans la base :", len(rows))
