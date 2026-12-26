@@ -9,7 +9,7 @@ import requests
 
 from libs.features import FEATURE_COLUMNS
 from ml.predict import load_model
-from ml.storm_threshold import read_threshold
+from ml.storm_threshold import model_periods, read_threshold
 from ml.train import MLFLOW_URI, STORM_KP, TARGETS, compute_scores, compute_storm_scores, load_data
 
 # Archive de la NOAA : une prévision du Kp sur 3 jours, publiée à 00h30 et à 12h30 UTC
@@ -77,10 +77,14 @@ if __name__ == "__main__":
 
     for h, target in TARGETS.items():
         noaa = noaa_prediction(forecasts, test.index, h).dropna()
+        kp_model, kp_version = load_model(f"kp_{h}h")
+        storm_model, storm_version = load_model(f"storm_{h}h")
+        client = mlflow.MlflowClient()
+        start = max(model_periods(client, f"kp_{h}h", kp_version)[1],
+                    model_periods(client, f"storm_{h}h", storm_version)[1])
+        noaa = noaa[noaa.index >= start]  # jamais des dates vues à l'entraînement
         rows = test.loc[noaa.index]  # les trois sont notés sur les mêmes dates
         X, y = rows[FEATURE_COLUMNS], rows[target]
-        kp_model, _ = load_model(f"kp_{h}h")
-        storm_model, storm_version = load_model(f"storm_{h}h")
         proba = pd.Series(storm_model.predict_proba(X)[:, 1], index=X.index)
 
         scores = compute_scores("persistence", y, rows["kp_last"])

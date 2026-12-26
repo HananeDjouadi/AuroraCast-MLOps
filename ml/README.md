@@ -121,7 +121,7 @@ Montrer la tempête du 10 et 11 mai 2024 (démonstration : ces dates font partie
 python -m ml.replay
 ```
 
-Tous les lundis à 13 h, `suivi_modele` note le vrai Kp, surveille le modèle et le réentraîne s'il y a un problème. Le nouveau modèle attend un accord humain : `python -m ml.promote --valider`.
+Tous les lundis à 13 h, `suivi_modele` note le vrai Kp, surveille le modèle et le réentraîne s'il y a un problème. Le réentraînement (`python -m ml.train --recent`) apprend aussi sur les années récentes : 6 derniers mois en test, 12 mois avant en validation, tout le reste en train. L'ancien et le nouveau modèle sont comparés sur des dates qu'aucun des deux n'a vues. Le nouveau modèle attend un accord humain : `python -m ml.promote --valider`.
 
 ## Tables remplies
 

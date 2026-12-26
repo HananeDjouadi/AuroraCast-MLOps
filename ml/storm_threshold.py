@@ -1,10 +1,18 @@
 """Choisit, pour chaque modèle de tempête, la probabilité à partir de laquelle on donne l'alerte."""
 import mlflow
+import pandas as pd
 
 from libs.features import FEATURE_COLUMNS
 from ml.train import MLFLOW_URI, STORM_KP, TARGETS, compute_storm_scores, load_data
 
 TAG = "storm_threshold"  # étiquette qui garde le seuil dans MLflow, à côté du modèle
+
+
+def model_periods(client, name, version):
+    """Débuts de la validation et du test d'un modèle, notés dans MLflow à l'entraînement."""
+    params = client.get_run(client.get_model_version(name, version).run_id).data.params
+    return (pd.Timestamp(params.get("valid_start", "2023-01-01")),
+            pd.Timestamp(params.get("test_start", "2025-01-01")))
 
 
 def balance(is_storm, alert):
@@ -22,12 +30,13 @@ def update_thresholds():
     """Calcule et enregistre le seuil des modèles de tempête en production."""
     client = mlflow.MlflowClient()
     df = load_data()
-    valid = df[df["split"] == "valid"]  # le seuil se choisit ici, jamais sur le test
-    test = df[df["split"] == "test"]
 
     for h, target in TARGETS.items():
         name = f"storm_{h}h"
         version = client.get_model_version_by_alias(name, "production").version
+        valid_start, test_start = model_periods(client, name, version)
+        valid = df[(df.index >= valid_start) & (df.index < test_start)]  # le seuil se choisit ici, jamais sur le test
+        test = df[df.index >= test_start]
         model = mlflow.lightgbm.load_model(f"models:/{name}/{version}")
 
         proba = model.predict_proba(valid[FEATURE_COLUMNS])[:, 1]
