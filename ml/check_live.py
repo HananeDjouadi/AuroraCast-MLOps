@@ -7,9 +7,10 @@ from libs.features import FEATURE_COLUMNS
 from ml.predict import load_model
 from ml.train import DB_URL, MLFLOW_URI, TARGETS, load_data
 
+LIVE_START = "2026-12-01"  # avant : les lignes du rejeu de mai 2024
 SELECT_LIVE = f"""
     SELECT ts, {', '.join(FEATURE_COLUMNS)} FROM marts.features_live
-    WHERE kp_last IS NOT NULL ORDER BY ts
+    WHERE kp_last IS NOT NULL AND ts >= '{LIVE_START}' ORDER BY ts
 """
 # Seulement les créneaux de 3 h terminés. Si un créneau est en double, on garde gfz (valeur définitive)
 SELECT_KP = """
