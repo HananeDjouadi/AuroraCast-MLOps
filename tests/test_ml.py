@@ -9,7 +9,7 @@ from ml.compare_noaa import noaa_prediction, read_forecast
 from ml.explain import compute_shap
 from ml.make_fake_data import make_training_set
 from ml.storm_threshold import choose_threshold
-from ml.train import compute_scores, compute_storm_scores
+from ml.train import compute_scores, compute_storm_scores, recent_split
 from ml.train_lstm import INPUTS, STEPS, make_sequences
 
 
@@ -104,3 +104,11 @@ def test_noaa_lit_la_bonne_prevision():
     assert np.isnan(kp.iloc[0])  # avant la première prévision
     assert kp.iloc[1] == 4.67
     assert kp.iloc[2] == 3.0
+
+
+def test_decoupage_recent():
+    index = pd.date_range("2015-01-01", "2026-12-24 20:50", freq="1h", name="ts")
+    dates = recent_split(pd.DataFrame({"split": "train"}, index=index)).groupby("split").apply(lambda part: part.index[0])
+    assert dates["train"] == pd.Timestamp("2015-01-01")
+    assert dates["valid"] == pd.Timestamp("2025-06-24")
+    assert dates["test"] == pd.Timestamp("2026-06-24")

@@ -9,7 +9,6 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from libs.features import FEATURE_COLUMNS
 from ml.promote import review
 from ml.storm_threshold import update_thresholds
 from ml.train import MLFLOW_URI, TARGETS, load_data
@@ -56,9 +55,9 @@ def watch(state):
 
 
 def retrain(state):
-    """2. Réentraîne les modèles."""
+    """2. Réentraîne les modèles, avec les années récentes."""
     print("2. Réentraînement (environ 30 secondes)...")
-    run([sys.executable, "-m", "ml.train"])
+    run([sys.executable, "-m", "ml.train", "--recent"])
     return {}
 
 
@@ -66,11 +65,11 @@ def compare(state):
     """3. Compare les nouveaux modèles à ceux en production."""
     print("3. Comparaison :")
     client = mlflow.MlflowClient()
-    test = load_data().query("split == 'test'")
+    df = load_data()
     candidates = {}
     for h, target in TARGETS.items():
         for name in (f"kp_{h}h", f"storm_{h}h"):
-            version = review(client, name, test[FEATURE_COLUMNS], test[target])
+            version = review(client, name, df, target)
             if version is None and state["test"]:  # en test, on propose quand même
                 version = int(client.get_model_version_by_alias(name, "staging").version)
             if version:

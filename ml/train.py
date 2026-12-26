@@ -1,6 +1,7 @@
 """Entraîne les modèles (Kp et probabilité de tempête) et les compare à la persistance."""
 import io
 import os
+import sys
 
 import lightgbm as lgb
 import mlflow
@@ -38,6 +39,17 @@ def load_data():
     return df.dropna(subset=["kp_last"])  # la persistance a besoin du dernier Kp
 
 
+def recent_split(df):
+    """Découpage pour le réentraînement : 6 derniers mois en test, 12 mois avant en validation, le reste en train."""
+    test_start = df.index.max().normalize() - pd.DateOffset(months=6)
+    valid_start = test_start - pd.DateOffset(months=12)
+    df = df.copy()
+    df["split"] = "train"
+    df.loc[df.index >= valid_start, "split"] = "valid"
+    df.loc[df.index >= test_start, "split"] = "test"
+    return df
+
+
 def mean_error(y_true, y_pred):
     """Erreur moyenne (MAE) : de combien de points de Kp on se trompe en moyenne."""
     return (y_true - y_pred).abs().mean()
@@ -71,11 +83,12 @@ def compute_storm_scores(name, is_storm, alert):
     }
 
 
-def save_run(model, h, model_name, scores, example):
+def save_run(model, h, model_name, scores, example, periods):
     """Note tout dans MLflow : réglages, scores et modèle."""
     with mlflow.start_run(run_name=f"lightgbm_{model_name}"):
         mlflow.log_params(PARAMS)
         mlflow.log_params({"horizon_h": h, "data": DATA_TABLE, "best_iteration": model.best_iteration_})
+        mlflow.log_params(periods)
         mlflow.log_metrics(scores)
         mlflow.lightgbm.log_model(
             model, name="model", registered_model_name=model_name, input_example=example,
@@ -91,11 +104,16 @@ if __name__ == "__main__":
     mlflow.set_experiment(EXPERIMENT)
 
     df = load_data()
+    if "--recent" in sys.argv:
+        df = recent_split(df)
     train = df[df["split"] == "train"]
     valid = df[df["split"] == "valid"]
     test = df[df["split"] == "test"]
     X_test = test[FEATURE_COLUMNS]
     example = X_test.astype(float).head(3)
+    # Gardé avec le modèle : on ne le note jamais sur des dates qu'il a déjà vues
+    periods = {"valid_start": valid.index[0], "test_start": test.index[0]}
+    print(f"Apprend jusqu'au {train.index[-1]:%d/%m/%Y}, noté à partir du {test.index[0]:%d/%m/%Y}")
 
     for h, target in TARGETS.items():
         # Modèle 1 : la valeur du Kp
@@ -104,7 +122,7 @@ if __name__ == "__main__":
         pred = pd.Series(model.predict(X_test), index=test.index).clip(0, 9)
         scores = compute_scores("persistence", test[target], test["kp_last"])
         scores.update(compute_scores("lightgbm", test[target], pred))
-        save_run(model, h, f"kp_{h}h", scores, example)
+        save_run(model, h, f"kp_{h}h", scores, example, periods)
 
         # Modèle 2 : la probabilité de tempête (Kp >= 5)
         model = train_model(
@@ -114,4 +132,4 @@ if __name__ == "__main__":
         is_storm = test[target] >= STORM_KP
         scores = compute_storm_scores("persistence", is_storm, test["kp_last"] >= STORM_KP)
         scores.update(compute_storm_scores("lightgbm", is_storm, proba >= 0.5))
-        save_run(model, h, f"storm_{h}h", scores, example)
+        save_run(model, h, f"storm_{h}h", scores, example, periods)

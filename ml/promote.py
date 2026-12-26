@@ -5,12 +5,12 @@ import mlflow
 from mlflow.exceptions import MlflowException
 
 from libs.features import FEATURE_COLUMNS
-from ml.storm_threshold import update_thresholds
+from ml.storm_threshold import model_periods, update_thresholds
 from ml.train import MLFLOW_URI, STORM_KP, TARGETS, load_data
 
 
 def model_error(name, version, X, y):
-    """Erreur d'un modèle sur la période de test (plus petit = meilleur)."""
+    """Erreur d'un modèle sur les données X (plus petit = meilleur)."""
     model = mlflow.lightgbm.load_model(f"models:/{name}/{version}")
     if name.startswith("storm"):
         # Écart entre la probabilité annoncée et la réalité (score de Brier)
@@ -26,7 +26,7 @@ def production_version(client, name):
         return None
 
 
-def review(client, name, X, y):
+def review(client, name, df, target):
     """Met le dernier modèle en « staging » et dit s'il mérite de passer en production."""
     new = max(int(v.version) for v in client.search_model_versions(f"name = '{name}'"))
     client.set_registered_model_alias(name, "staging", new)
@@ -35,13 +35,17 @@ def review(client, name, X, y):
     if current == new:
         print(f"{name} : v{new} est déjà en production")
         return None
+    # Comparaison juste : seulement des dates qu'aucun des deux modèles n'a vues
+    start = max(model_periods(client, name, v)[1] for v in (new, current) if v)
+    unseen = df[df.index >= start]
+    X, y = unseen[FEATURE_COLUMNS], unseen[target]
     new_error = model_error(name, new, X, y)
     if current is None:
         print(f"{name} : v{new} (erreur {new_error:.3f}), rien en production -> à valider")
         return new
     current_error = model_error(name, current, X, y)
     better = new_error < current_error
-    print(f"{name} : v{new} (erreur {new_error:.3f}) contre v{current} en production "
+    print(f"{name} : depuis le {start:%d/%m/%Y}, v{new} (erreur {new_error:.3f}) contre v{current} en production "
           f"(erreur {current_error:.3f}) -> {'à valider' if better else 'on garde v' + str(current)}")
     return new if better else None
 
@@ -49,11 +53,11 @@ def review(client, name, X, y):
 if __name__ == "__main__":
     mlflow.set_tracking_uri(MLFLOW_URI)
     client = mlflow.MlflowClient()
-    test = load_data().query("split == 'test'")
+    df = load_data()
 
     for h, target in TARGETS.items():
         for name in (f"kp_{h}h", f"storm_{h}h"):
-            version = review(client, name, test[FEATURE_COLUMNS], test[target])
+            version = review(client, name, df, target)
             if version and "--valider" in sys.argv:
                 client.set_registered_model_alias(name, "production", version)
                 print(f"  {name} v{version} passe en production")
