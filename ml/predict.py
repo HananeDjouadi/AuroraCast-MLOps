@@ -17,9 +17,11 @@ INSERT_PREDICTIONS = """
         p_kp_ge_5 = EXCLUDED.p_kp_ge_5,
         model_version = EXCLUDED.model_version
 """
+# Moins de 2 jours : on ignore les lignes du rejeu de mai 2024
 SELECT_LIVE = f"""
     SELECT ts, {', '.join(FEATURE_COLUMNS)} FROM marts.features_live
-    WHERE kp_last IS NOT NULL ORDER BY ts DESC LIMIT 1
+    WHERE kp_last IS NOT NULL AND ts > now() AT TIME ZONE 'UTC' - INTERVAL '2 days'
+    ORDER BY ts DESC LIMIT 1
 """
 INSERT_EXPLANATIONS = """
     INSERT INTO marts.prediction_explanations (ts, horizon_h, feature, feature_value, shap_value)
@@ -31,11 +33,11 @@ INSERT_EXPLANATIONS = """
 
 
 def load_latest_features():
-    """Prend la dernière mesure en direct. Si le direct est vide, prend la fin de l'historique."""
+    """Prend la dernière mesure en direct. S'il est vide ou arrêté, prend la fin de l'historique."""
     with psycopg.connect(DB_URL) as connection:
         row = connection.execute(SELECT_LIVE).fetchone()
     if row is None:
-        print("Pas de mesure en direct : on prend la dernière ligne de training_set")
+        print("Pas de mesure récente en direct : on prend la dernière ligne de training_set")
         return load_data()[FEATURE_COLUMNS].tail(1)
     index = pd.DatetimeIndex([row[0]], name="ts")
     return pd.DataFrame([row[1:]], columns=FEATURE_COLUMNS, index=index).astype(float)
